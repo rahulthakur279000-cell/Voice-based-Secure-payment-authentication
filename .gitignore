@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+dev.db
+dev.db-journal
+.env
+*.log
+.DS_Store
+fastapi_service/.venv/
+fastapi_service/voiceprints.db
+__pycache__/

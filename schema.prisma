@@ -1,0 +1,197 @@
+// Vaani — Prisma schema
+// Local dev runs on SQLite. To go to a hosted Postgres instance, change
+// `provider = "sqlite"` to `provider = "postgresql"` below and point
+// DATABASE_URL at your hosted connection string. No other code changes
+// are required — every field type here is Postgres-compatible.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+
+enum VoiceEnrollmentStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  ENROLLED
+  FAILED
+}
+
+enum TransactionStatus {
+  PENDING
+  VOICE_PENDING
+  SUCCESS
+  FAILED
+  REVERSED
+}
+
+enum TransactionType {
+  TRANSFER
+  REQUEST
+  SPLIT
+  REFUND
+  TOPUP
+}
+
+enum RequestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+}
+
+model User {
+  id                    String                 @id @default(cuid())
+  name                  String
+  email                 String                 @unique
+  phone                 String                 @unique
+  balance               Float                  @default(0)
+  passwordHash          String
+  mpinHash              String
+  voiceEnrollmentStatus VoiceEnrollmentStatus  @default(NOT_STARTED)
+  voiceprintId          String?                @unique
+  dailyLimit            Float                  @default(100000)
+  monthlyLimit          Float                  @default(1000000)
+  highSecurityLimit     Float                  @default(5000)
+  isFrozen              Boolean                @default(false)
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+
+  sentTransactions      Transaction[]          @relation("SentTransactions")
+  receivedTransactions  Transaction[]          @relation("ReceivedTransactions")
+  contactsOf            Contact[]              @relation("ContactOwner")
+  contactOf             Contact[]              @relation("ContactTarget")
+  notifications         Notification[]
+  devices               Device[]
+  moneyRequestsSent      MoneyRequest[]        @relation("RequestSender")
+  moneyRequestsReceived  MoneyRequest[]        @relation("RequestReceiver")
+  splitBillsCreated      SplitBill[]           @relation("SplitCreator")
+  splitBillShares        SplitBillShare[]
+  auditLogs              AuditLog[]
+
+  @@index([phone])
+}
+
+model Transaction {
+  id              String             @id @default(cuid())
+  senderId        String
+  receiverId      String
+  amount          Float
+  fee             Float              @default(0)
+  note            String?
+  type            TransactionType    @default(TRANSFER)
+  status          TransactionStatus  @default(PENDING)
+  idempotencyKey  String             @unique
+  voiceVerified   Boolean            @default(false)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  sender          User               @relation("SentTransactions", fields: [senderId], references: [id])
+  receiver        User               @relation("ReceivedTransactions", fields: [receiverId], references: [id])
+
+  @@index([senderId])
+  @@index([receiverId])
+  @@index([createdAt])
+}
+
+model MoneyRequest {
+  id          String        @id @default(cuid())
+  senderId    String        // person who will be asked to pay
+  requesterId String        // person who created the request
+  amount      Float
+  note        String?
+  status      RequestStatus @default(PENDING)
+  createdAt   DateTime      @default(now())
+  expiresAt   DateTime
+
+  sender      User          @relation("RequestSender", fields: [senderId], references: [id])
+  requester   User          @relation("RequestReceiver", fields: [requesterId], references: [id])
+}
+
+model SplitBill {
+  id          String            @id @default(cuid())
+  creatorId   String
+  title       String
+  totalAmount Float
+  createdAt   DateTime          @default(now())
+
+  creator     User              @relation("SplitCreator", fields: [creatorId], references: [id])
+  shares      SplitBillShare[]
+}
+
+model SplitBillShare {
+  id          String     @id @default(cuid())
+  splitBillId String
+  userId      String
+  amount      Float
+  settled     Boolean    @default(false)
+
+  splitBill   SplitBill  @relation(fields: [splitBillId], references: [id])
+  user        User       @relation(fields: [userId], references: [id])
+}
+
+model Contact {
+  id          String   @id @default(cuid())
+  ownerId     String
+  contactId   String
+  nickname    String?
+  isFavorite  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  owner       User     @relation("ContactOwner", fields: [ownerId], references: [id])
+  contact     User     @relation("ContactTarget", fields: [contactId], references: [id])
+
+  @@unique([ownerId, contactId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  body      String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id])
+}
+
+model Device {
+  id           String   @id @default(cuid())
+  userId       String
+  label        String   // e.g. "Chrome on macOS"
+  lastIp       String?
+  fcmToken     String?  // Firebase Cloud Messaging token
+  lastActiveAt DateTime @default(now())
+  trusted      Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  user         User     @relation(fields: [userId], references: [id])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String
+  action    String   // e.g. "LOGIN", "TRANSFER", "MPIN_RESET", "VOICE_VERIFY_FAIL"
+  metadata  String?  // JSON string
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id])
+}
+
+// Raw voiceprint embeddings are intentionally NOT stored in the primary
+// business database. They live in the FastAPI voice service's own store
+// (see fastapi_service/database.py), keyed by `voiceprintId` above — this
+// keeps biometric data isolated from transactional data.
+
+model EmailOTP {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  otp       String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}

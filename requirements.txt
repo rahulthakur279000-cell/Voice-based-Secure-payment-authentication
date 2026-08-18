@@ -1,0 +1,24 @@
+# --- API layer ---
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+pydantic==2.10.4
+python-dotenv==1.0.1
+
+# --- Storage ---
+SQLAlchemy==2.0.36
+
+# --- Audio I/O (webm/opus decode -> 16kHz mono waveform) ---
+# Requires the ffmpeg binary on PATH: `apt install ffmpeg` / `brew install ffmpeg`.
+librosa==0.10.2.post1
+soundfile==0.13.0
+numpy<2.0          # pinned: torch 2.x wheels below are built against numpy 1.x ABI
+
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+torchaudio
+speechbrain==1.1.0
+
+faster-whisper==1.1.0
+ctranslate2==4.6.1
+
+psycopg2-binary
